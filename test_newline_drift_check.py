@@ -1,0 +1,56 @@
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+CLI = Path(__file__).with_name("newline_drift_check.py")
+
+
+class Contract(unittest.TestCase):
+    def compare(self, before, after):
+        with tempfile.TemporaryDirectory() as tmp:
+            files = [Path(tmp) / name for name in ("before.json", "after.json")]
+            files[0].write_bytes(before)
+            files[1].write_bytes(after)
+            return subprocess.run([sys.executable, str(CLI), *map(str, files)],
+                                  capture_output=True, text=True)
+
+    def test_tool_manifest_rewrite(self):
+        def manifest(version):
+            return json.dumps({"version": 1, "tools": {"synthetic.tool": {
+                "version": version, "commands": ["synthetic"]}}}, indent=2).encode()
+        result = self.compare(manifest("1.0") + b"\n", manifest("1.1").replace(b"\n", b"\r\n"))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("before: LF; final newline: LF", result.stdout)
+        self.assertIn("after: CRLF; final newline: none", result.stdout)
+        self.assertEqual(self.compare(manifest("1.0") + b"\n",
+                                      manifest("1.1") + b"\n").returncode, 0)
+
+    def test_lost_final_lf(self):
+        self.assertEqual(self.compare(b"{\n}\n", b"{\n}").returncode, 1)
+
+    def test_stable_crlf(self):
+        self.assertEqual(self.compare(b"a\r\nb\r\n", b"a\r\nc\r\n").returncode, 0)
+
+    def test_no_final_newline(self):
+        self.assertEqual(self.compare(b"{\n}", b"{\n  1\n}").returncode, 0)
+
+    def test_mixed_to_uniform(self):
+        self.assertEqual(self.compare(b"a\r\nb\n", b"a\nb\n").returncode, 1)
+
+    def test_stable_mixed_warns(self):
+        result = self.compare(b"a\r\nb\n", b"1\r\n2\n")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("order is not compared", result.stdout)
+
+    def test_non_utf8(self):
+        self.assertEqual(self.compare(b"\xff", b"a").returncode, 2)
+
+    def test_no_line_endings(self):
+        self.assertEqual(self.compare(b"a", b"b").returncode, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
