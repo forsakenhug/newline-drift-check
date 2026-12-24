@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 EOL = re.compile(rb"\r\n|\n|\r")
+LEADING_BLANK = re.compile(rb"(?:[ \t]*(?:\r\n|\n|\r))*")
 NAMES = {b"\r\n": "CRLF", b"\n": "LF", b"\r": "CR"}
 
 
@@ -19,20 +20,34 @@ def inspect(data):
     )
 
 
+def leading_blank_lines(data):
+    data = data.removeprefix(b"\xef\xbb\xbf")
+    return len(EOL.findall(LEADING_BLANK.match(data).group()))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("before", type=Path)
     parser.add_argument("after", type=Path)
+    parser.add_argument("--leading-blank-lines", action="store_true",
+                        help="also compare the blank lines before the first content")
     args = parser.parse_args()
     try:
-        before, after = (inspect(path.read_bytes()) for path in (args.before, args.after))
+        snapshots = [path.read_bytes() for path in (args.before, args.after)]
+        before, after = map(inspect, snapshots)
     except (OSError, ValueError) as exc:
         print(f"Cannot compare: {exc}", file=sys.stderr)
         return 2
     for label, (styles, final) in zip(("before", "after"), (before, after)):
         print(f"{label}: {', '.join(styles) or 'no line endings'}; final newline: {final}")
-    if before != after:
+    changed = before != after
+    if changed:
         print("Line-ending style or final newline changed.")
+    if args.leading_blank_lines:
+        old, new = map(leading_blank_lines, snapshots)
+        print(f"Leading blank lines: {old} -> {new}")
+        changed |= old != new
+    if changed:
         return 1
     if len(before[0]) > 1:
         print("Both files mix line endings; their order is not compared.")

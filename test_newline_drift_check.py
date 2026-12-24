@@ -9,12 +9,12 @@ CLI = Path(__file__).with_name("newline_drift_check.py")
 
 
 class Contract(unittest.TestCase):
-    def compare(self, before, after):
+    def compare(self, before, after, *options):
         with tempfile.TemporaryDirectory() as tmp:
             files = [Path(tmp) / name for name in ("before.json", "after.json")]
             files[0].write_bytes(before)
             files[1].write_bytes(after)
-            return subprocess.run([sys.executable, str(CLI), *map(str, files)],
+            return subprocess.run([sys.executable, str(CLI), *options, *map(str, files)],
                                   capture_output=True, text=True)
 
     def test_tool_manifest_rewrite(self):
@@ -50,6 +50,26 @@ class Contract(unittest.TestCase):
 
     def test_no_line_endings(self):
         self.assertEqual(self.compare(b"a", b"b").returncode, 0)
+
+    def test_leading_lines_removed_but_style_stays(self):
+        for nl in (b"\n", b"\r\n", b"\r"):
+            with self.subTest(nl=nl):
+                before, after = nl * 2 + b"{" + nl + b"}", b"{" + nl + b"}"
+                self.assertEqual(self.compare(before, after).returncode, 0)
+                result = self.compare(before, after, "--leading-blank-lines")
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("Leading blank lines: 2 -> 0", result.stdout)
+
+    def test_bom_and_indentation_do_not_count_as_a_line(self):
+        result = self.compare(b"\xef\xbb\xbf \t\r\n{\r\n}", b"\r\n  {\r\n}",
+                              "--leading-blank-lines")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("Leading blank lines: 1 -> 1", result.stdout)
+
+    def test_added_leading_blank_line(self):
+        result = self.compare(b"a\nb", b"\na\nb", "--leading-blank-lines")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Leading blank lines: 0 -> 1", result.stdout)
 
 
 if __name__ == "__main__":
