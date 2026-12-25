@@ -21,3 +21,5 @@ Exit 0 means the selected checks agree, 1 means they differ, and 2 means the inp
 A synthetic regression test models the LF-to-CRLF rewrite and final newline loss reported in [Buildvana #451](https://github.com/Tenacom/Buildvana/issues/451). The test does not run Buildvana or install a .NET tool.
 
 See [the sim65 capture example](examples/cc65-kim1/) for a CC65 KIM-1 read/write regression and passing controls.
+
+See [the EnvDoctor parity harness](examples/envdoctor-newlines/) to test CLI behavior across LF, CRLF, and missing final newlines.
