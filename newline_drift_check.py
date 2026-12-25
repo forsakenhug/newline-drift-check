@@ -2,6 +2,7 @@
 import argparse
 import re
 import sys
+from itertools import zip_longest
 from pathlib import Path
 
 EOL = re.compile(rb"\r\n|\n|\r")
@@ -25,12 +26,23 @@ def leading_blank_lines(data):
     return len(EOL.findall(LEADING_BLANK.match(data).group()))
 
 
+def first_sequence_difference(before, after):
+    for index, (old, new) in enumerate(zip_longest(EOL.finditer(before), EOL.finditer(after)), 1):
+        old_name = NAMES[old.group()] if old is not None else "none"
+        new_name = NAMES[new.group()] if new is not None else "none"
+        if old_name != new_name:
+            return index, old_name, new_name
+    return None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("before", type=Path)
     parser.add_argument("after", type=Path)
     parser.add_argument("--leading-blank-lines", action="store_true",
                         help="also compare the blank lines before the first content")
+    parser.add_argument("--sequence", action="store_true",
+                        help="also compare the order and count of individual line endings")
     args = parser.parse_args()
     try:
         snapshots = [path.read_bytes() for path in (args.before, args.after)]
@@ -47,9 +59,15 @@ def main():
         old, new = map(leading_blank_lines, snapshots)
         print(f"Leading blank lines: {old} -> {new}")
         changed |= old != new
+    if args.sequence:
+        difference = first_sequence_difference(*snapshots)
+        if difference is not None:
+            index, old, new = difference
+            print(f"Line ending #{index}: {old} -> {new}")
+            changed = True
     if changed:
         return 1
-    if len(before[0]) > 1:
+    if len(before[0]) > 1 and not args.sequence:
         print("Both files mix line endings; their order is not compared.")
     return 0
 

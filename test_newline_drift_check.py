@@ -45,6 +45,30 @@ class Contract(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
         self.assertIn("order is not compared", result.stdout)
 
+    def test_sequence_detects_reordered_mixed_endings_with_same_final_style(self):
+        before, after = b"a\r\nb\rc\n", b"a\rb\r\nc\n"
+        self.assertEqual(self.compare(before, after).returncode, 0)
+        result = self.compare(before, after, "--sequence")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Line ending #1: CRLF -> CR", result.stdout)
+
+    def test_sequence_detects_duplicated_lf(self):
+        result = self.compare(b"hello\n", b"hello\n\n", "--sequence")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Line ending #2: none -> LF", result.stdout)
+        reverse = self.compare(b"hello\n\n", b"hello\n", "--sequence")
+        self.assertIn("Line ending #2: LF -> none", reverse.stdout)
+
+    def test_sequence_distinguishes_crlf_from_lf_then_cr(self):
+        result = self.compare(b"hello\r\n", b"hello\n\r", "--sequence")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Line ending #1: CRLF -> LF", result.stdout)
+
+    def test_sequence_ignores_text_changes_and_removes_default_warning(self):
+        result = self.compare(b"a\r\nb\r", b"text\r\nmore\r", "--sequence")
+        self.assertEqual(result.returncode, 0)
+        self.assertNotIn("order is not compared", result.stdout)
+
     def test_non_utf8(self):
         self.assertEqual(self.compare(b"\xff", b"a").returncode, 2)
 
