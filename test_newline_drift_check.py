@@ -95,6 +95,48 @@ class Contract(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("Leading blank lines: 0 -> 1", result.stdout)
 
+    def test_appended_markdown_requires_blank_line_after_old_block(self):
+        for nl in (b"\n", b"\r\n", b"\r"):
+            with self.subTest(nl=nl):
+                old = nl.join((b"# Criteria", b"", b"\x60\x60\x60gherkin", b"Given sample A", b"\x60\x60\x60"))
+                block = b"## Test 2" + nl
+                for gap, expected in ((b"", 1), (nl, 1), (nl * 2, 0), (nl + b" \t" + nl, 0)):
+                    result = self.compare(old, old + gap + block, "--append-block")
+                    self.assertEqual(result.returncode, expected, result.stdout)
+                    if expected:
+                        self.assertIn("No blank line", result.stdout)
+
+    def test_existing_blank_line_counts_toward_append_separator(self):
+        old = b"text\r\n\r\n"
+        self.assertEqual(self.compare(old, old + b"# Heading", "--append-block").returncode, 0)
+
+    def test_crlf_split_at_join_counts_as_one_break(self):
+        old = b"text\r"
+        self.assertEqual(self.compare(old, old + b"\n# Heading", "--append-block").returncode, 1)
+        self.assertEqual(self.compare(old, old + b"\n\r\n# Heading", "--append-block").returncode, 0)
+
+    def test_appended_block_does_not_allow_rewriting_old_bytes(self):
+        result = self.compare(b"old", b"rewritten\n\n# Heading", "--append-block")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Original bytes were changed", result.stdout)
+
+    def test_append_mode_rejects_whitespace_only_additions(self):
+        result = self.compare(b"old", b"old\n\n \t", "--append-block")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("No new block content", result.stdout)
+
+    def test_append_to_empty_bom_or_blank_file_needs_no_separator(self):
+        for old in (b"", b"\xef\xbb\xbf", b"  \r\n"):
+            with self.subTest(old=old):
+                self.assertEqual(self.compare(old, old + b"# Start", "--append-block").returncode, 0)
+        self.assertEqual(self.compare(b"", b"\xef\xbb\xbf", "--append-block").returncode, 1)
+
+    def test_append_mode_validates_utf8_and_excludes_drift_flags(self):
+        self.assertEqual(self.compare(b"old", b"old\n\n\xff", "--append-block").returncode, 2)
+        result = self.compare(b"old", b"old\n\nfoo", "--append-block", "--sequence")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("cannot be combined", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

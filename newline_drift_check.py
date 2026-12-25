@@ -35,6 +35,28 @@ def first_sequence_difference(before, after):
     return None
 
 
+def appended_block_problem(before, after):
+    # Treat a UTF-8 BOM as metadata, not as the first line of a block.
+    bom = b"\xef\xbb\xbf"
+    old = before.removeprefix(bom)
+    old_content = old.rstrip(b" \t\r\n")
+    if not after.startswith(before):
+        return "Original bytes were changed; expected an append-only edit."
+    tail = after[len(before):]
+    if not before:
+        tail = tail.removeprefix(bom)
+    new_content = tail.lstrip(b" \t\r\n")
+    if not new_content:
+        return "No new block content was appended."
+    if old_content:
+        # Measure across the join so a CRLF split over the two inputs counts once.
+        join_start = len(before) - (len(old) - len(old_content))
+        separator = after[join_start:len(after) - len(new_content)]
+        if len(EOL.findall(separator)) < 2:
+            return "No blank line separates the original text and appended block."
+    return None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("before", type=Path)
@@ -43,13 +65,21 @@ def main():
                         help="also compare the blank lines before the first content")
     parser.add_argument("--sequence", action="store_true",
                         help="also compare the order and count of individual line endings")
+    parser.add_argument("--append-block", action="store_true",
+                        help="check that a new block is separated by a blank line")
     args = parser.parse_args()
+    if args.append_block and (args.leading_blank_lines or args.sequence):
+        parser.error("--append-block cannot be combined with drift comparison flags")
     try:
         snapshots = [path.read_bytes() for path in (args.before, args.after)]
         before, after = map(inspect, snapshots)
     except (OSError, ValueError) as exc:
         print(f"Cannot compare: {exc}", file=sys.stderr)
         return 2
+    if args.append_block:
+        problem = appended_block_problem(*snapshots)
+        print(problem or "Appended block is separated; original bytes preserved.")
+        return int(problem is not None)
     for label, (styles, final) in zip(("before", "after"), (before, after)):
         print(f"{label}: {', '.join(styles) or 'no line endings'}; final newline: {final}")
     changed = before != after
